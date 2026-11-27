@@ -1,0 +1,21 @@
+{
+  "id": "mcp",
+  "name": "MCP servers",
+  "version": "0.1.0",
+  "description": "Run Model Context Protocol servers you choose and call their tools from TheChambers.",
+  "author": "Shawn Radam",
+  "main": "server.mjs",
+  "ui": "ui/index.html",
+  "panel": {
+    "title": "MCP",
+    "icon": "plug"
+  },
+  "commands": [
+    {
+      "name": "mcp",
+      "description": "Open the MCP servers panel",
+      "action": "panel"
+    }
+  ],
+  "permissions": ["child-process"]
+}

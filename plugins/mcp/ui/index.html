@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MCP servers</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #171515;
+        --card: #201e1e;
+        --border: rgba(43, 42, 40, 0.83);
+        --fg: #dedcd3;
+        --muted: #8b8a83;
+        --primary: #da702c;
+        --bad: #e0695b;
+        --good: #7fb36b;
+      }
+      @media (prefers-color-scheme: light) {
+        :root:not([data-theme="dark"]) {
+          color-scheme: light;
+          --bg: #f6f4ef;
+          --card: #ffffff;
+          --border: #e2dfd7;
+          --fg: #26241f;
+          --muted: #6f6c63;
+        }
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #171515;
+        --card: #201e1e;
+        --border: rgba(43, 42, 40, 0.83);
+        --fg: #dedcd3;
+        --muted: #8b8a83;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      }
+      h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+      h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+      p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      button {
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid rgba(218, 112, 44, 0.5);
+        border-radius: 7px;
+        background: rgba(218, 112, 44, 0.14);
+        color: #e59a69;
+        font: inherit;
+        cursor: pointer;
+      }
+      button.ghost { border-color: var(--border); background: transparent; color: var(--fg); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      input, textarea {
+        width: 100%;
+        margin-top: 4px;
+        padding: 8px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+        font-size: 13px;
+      }
+      textarea { min-height: 60px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+      label { display: block; margin-top: 10px; font-size: 12px; color: var(--muted); }
+      .state { font-size: 12px; font-weight: 600; }
+      .state.running { color: var(--good); }
+      .state.failed { color: var(--bad); }
+      .state.stopped { color: var(--muted); }
+      .tool {
+        border-top: 1px solid var(--border);
+        padding-top: 8px;
+        margin-top: 8px;
+      }
+      .tool .name { font-weight: 600; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+      pre {
+        margin: 8px 0 0;
+        padding: 10px;
+        max-height: 260px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        font-size: 12px;
+      }
+      .error { color: var(--bad); font-size: 13px; margin-top: 6px; }
+      .muted { color: var(--muted); font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>MCP servers</h1>
+    <p>Servers run only when you press Start. Each one runs on this machine with your permissions.</p>
+
+    <div id="list"></div>
+
+    <div class="card">
+      <h2>Add or update a server</h2>
+      <label>ID (lowercase, dashes)<input id="f-id" placeholder="filesystem" /></label>
+      <label>Name<input id="f-name" placeholder="Filesystem" /></label>
+      <label>Command<input id="f-command" placeholder="npx" /></label>
+      <label>Arguments (one per line)<textarea id="f-args" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;/path/to/folder"></textarea></label>
+      <label>Environment (NAME=value per line, stored on this machine)<textarea id="f-env" placeholder="API_KEY=..."></textarea></label>
+      <div class="row" style="margin-top:12px">
+        <button id="save">Save server</button>
+        <span class="muted" id="save-msg"></span>
+      </div>
+      <div class="error" id="save-error"></div>
+    </div>
+
+    <script>
+      const api = (path) => `/api/plugin/mcp/${path}`;
+      const $ = (id) => document.getElementById(id);
+
+      async function call(method, path, body) {
+        const res = await fetch(api(path), {
+          method,
+          headers: body !== undefined ? {'Content-Type': 'application/json'} : {},
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          credentials: 'same-origin',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+        return data;
+      }
+
+      function el(tag, props = {}, children = []) {
+        const node = document.createElement(tag);
+        Object.assign(node, props);
+        for (const child of children) node.append(child);
+        return node;
+      }
+
+      function parseArgs(text) {
+        return text.split('\n').map((line) => line.trim()).filter(Boolean);
+      }
+
+      function parseEnv(text) {
+        const out = {};
+        for (const line of text.split('\n')) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          const eq = trimmed.indexOf('=');
+          if (eq < 1) throw new Error(`Environment line needs NAME=value: ${trimmed.slice(0, 40)}`);
+          out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1);
+        }
+        return out;
+      }
+
+      function serverCard(server) {
+        const state = server.status.state;
+        const running = state === 'running';
+        const header = el('div', {className: 'row'}, [
+          el('strong', {textContent: server.name}),
+          el('span', {className: `state ${state}`, textContent: state}),
+        ]);
+        const actions = el('div', {className: 'row', style: 'margin-top:8px'}, [
+          el('button', {textContent: running ? 'Stop' : 'Start', onclick: () => run(running ? 'servers/stop' : 'servers/start', {id: server.id})}),
+          el('button', {className: 'ghost', textContent: 'Edit', onclick: () => fillForm(server)}),
+          el('button', {className: 'ghost', textContent: 'Remove', onclick: () => {
+            if (confirm(`Remove ${server.name}?`)) run('servers/remove', {id: server.id});
+          }}),
+        ]);
+        const card = el('div', {className: 'card'}, [
+          header,
+          el('div', {className: 'muted', textContent: `${server.command} ${server.args.join(' ')}`.trim()}),
+          server.envKeys.length ? el('div', {className: 'muted', textContent: `env: ${server.envKeys.join(', ')}`}) : el('span'),
+          server.status.error ? el('div', {className: 'error', textContent: server.status.error}) : el('span'),
+          actions,
+        ]);
+        if (running) {
+          for (const tool of server.status.tools) card.append(toolBlock(server, tool));
+        }
+        return card;
+      }
+
+      function toolBlock(server, tool) {
+        const args = el('textarea', {value: '{}', placeholder: '{"key": "value"}'});
+        const out = el('pre', {textContent: ''});
+        out.hidden = true;
+        const block = el('div', {className: 'tool'}, [
+          el('div', {className: 'name', textContent: tool.name}),
+          el('div', {className: 'muted', textContent: tool.description}),
+          args,
+          el('div', {className: 'row', style: 'margin-top:6px'}, [
+            el('button', {textContent: 'Call', onclick: async () => {
+              out.hidden = false;
+              out.textContent = 'Calling…';
+              try {
+                const parsed = JSON.parse(args.value || '{}');
+                const data = await call('POST', 'call', {server: server.id, tool: tool.name, arguments: parsed});
+                out.textContent = JSON.stringify(data.result, null, 2);
+              } catch (error) {
+                out.textContent = `Error: ${error.message}`;
+              }
+            }}),
+          ]),
+          out,
+        ]);
+        return block;
+      }
+
+      function fillForm(server) {
+        $('f-id').value = server.id;
+        $('f-id').disabled = true;
+        $('f-name').value = server.name;
+        $('f-command').value = server.command;
+        $('f-args').value = server.args.join('\n');
+        $('f-env').value = '';
+        $('f-env').placeholder = server.envKeys.length ? `Stored: ${server.envKeys.join(', ')}. Re-enter values to change them.` : 'API_KEY=...';
+        $('save-msg').textContent = 'Editing ' + server.id;
+        window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
+      }
+
+      function clearForm() {
+        for (const id of ['f-id', 'f-name', 'f-command', 'f-args', 'f-env']) $(id).value = '';
+        $('f-id').disabled = false;
+        $('f-env').placeholder = 'API_KEY=...';
+        $('save-msg').textContent = '';
+        $('save-error').textContent = '';
+      }
+
+      async function load() {
+        try {
+          const data = await call('GET', 'status');
+          const list = $('list');
+          list.replaceChildren();
+          if (!data.servers.length) {
+            list.append(el('p', {textContent: 'No servers yet. Add one below.'}));
+          }
+          for (const server of data.servers) list.append(serverCard(server));
+        } catch (error) {
+          $('list').replaceChildren(el('div', {className: 'error', textContent: error.message}));
+        }
+      }
+
+      async function run(path, body) {
+        try {
+          await call('POST', path, body);
+          await load();
+        } catch (error) {
+          alert(error.message);
+          await load();
+        }
+      }
+
+      $('save').addEventListener('click', async () => {
+        $('save-error').textContent = '';
+        try {
+          const body = {
+            id: $('f-id').value.trim(),
+            name: $('f-name').value.trim(),
+            command: $('f-command').value.trim(),
+            args: parseArgs($('f-args').value),
+            env: parseEnv($('f-env').value),
+          };
+          if (!$('f-env').value.trim()) delete body.env;
+          await call('POST', 'servers', body);
+          $('save-msg').textContent = 'Saved.';
+          clearForm();
+          await load();
+        } catch (error) {
+          $('save-error').textContent = error.message;
+        }
+      });
+
+      load();
+    </script>
+  </body>
+</html>
