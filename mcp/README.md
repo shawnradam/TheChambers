@@ -26,7 +26,9 @@ The bridge reads the password from `~/.config/thechambers/ui-password.txt`, or f
 | Tool | What it does |
 | --- | --- |
 | `thechambers_state` | Provider, workspaces, running conversations |
-| `thechambers_list_sessions` | Agent sessions, optionally for one workspace |
+| `thechambers_list_sessions` | Agent sessions on disk, optionally for one workspace |
+| `thechambers_list_conversations` | Conversations that exist in TheChambers |
+| `thechambers_resume_session` | Open a session as a conversation and return its `conversationId` |
 | `thechambers_ask` | Send a message and return the reply; continues a conversation when `conversationId` is given |
 | `thechambers_stop` | Stop a running turn |
 | `thechambers_get_conversation` | Read a conversation and its transcript |

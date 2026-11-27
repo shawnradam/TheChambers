@@ -188,6 +188,37 @@ const TOOLS = [
     },
   },
   {
+    name: 'thechambers_list_conversations',
+    description: 'List TheChambers conversations (the chats that exist in the app, not raw agent sessions).',
+    inputSchema: {
+      type: 'object',
+      properties: {limit: {type: 'number', description: 'Maximum to return (default 20, max 200).'}},
+      additionalProperties: false,
+    },
+    run: async (args) => {
+      const state = await apiJson('GET', '/api/state');
+      const limit = Math.min(Number(args.limit) || 20, 200);
+      const conversations = Array.isArray(state.conversations) ? state.conversations : [];
+      return {total: conversations.length, conversations: conversations.slice(0, limit)};
+    },
+  },
+  {
+    name: 'thechambers_resume_session',
+    description:
+      'Open an agent session (from thechambers_list_sessions) as a TheChambers conversation and return its conversationId. ' +
+      'Use the returned id with thechambers_ask, thechambers_get_conversation or thechambers_stop.',
+    inputSchema: {
+      type: 'object',
+      properties: {sessionId: {type: 'string', description: 'The session id from thechambers_list_sessions.'}},
+      required: ['sessionId'],
+      additionalProperties: false,
+    },
+    run: async (args) => {
+      if (typeof args.sessionId !== 'string' || !args.sessionId.trim()) throw new Error('sessionId is required.');
+      return apiJson('POST', '/api/sessions/resume', {sessionId: args.sessionId.trim()});
+    },
+  },
+  {
     name: 'thechambers_stop',
     description: 'Stop the running turn for a conversation.',
     inputSchema: {
